@@ -1,0 +1,57 @@
+name: Build 66 independent editions
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      site:
+        type: string
+        description: Optional site ID to deploy from an owner.github.io root repository only
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Create and audit all 66 sites
+        run: |
+          node --check client.js
+          python3 build.py
+          python3 audit.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Spreadsheet-2027-and-QC-66
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Prepare one explicitly selected site
+        if: github.event_name == 'workflow_dispatch' && inputs.site != ''
+        env:
+          SITE_ID: ${{ inputs.site }}
+        run: |
+          test "${GITHUB_REPOSITORY,,}" = "${GITHUB_REPOSITORY_OWNER,,}/${GITHUB_REPOSITORY_OWNER,,}.github.io"
+          python3 build.py --site "$SITE_ID" --owner "$GITHUB_REPOSITORY_OWNER"
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.site != ''
+        with:
+          path: publish
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.site != ''
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
